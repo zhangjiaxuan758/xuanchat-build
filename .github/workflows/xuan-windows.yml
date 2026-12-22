@@ -46,7 +46,8 @@ jobs:
       - name: 配置与编译
         run: |
           cd /d "%TBUILD%\tdesktop-7.5.4-full\Telegram"
-          call configure.bat -D CMAKE_CONFIGURATION_TYPES=Release -D TDESKTOP_API_ID=36883037 -D TDESKTOP_API_HASH=1ea1b6a7b3a9160654a1bd4fc39d5f0f -D XUAN_PLATFORM=windows
+          call configure.bat x64 -D DESKTOP_APP_SPECIAL_TARGET=win64 -D CMAKE_CONFIGURATION_TYPES=Release -D TDESKTOP_API_ID=36883037 -D TDESKTOP_API_HASH=1ea1b6a7b3a9160654a1bd4fc39d5f0f -D XUAN_PLATFORM=windows
+          if errorlevel 1 exit /b 1
           cmake --build ..\out --config Release --parallel
       - name: 打包便携版
         shell: pwsh
