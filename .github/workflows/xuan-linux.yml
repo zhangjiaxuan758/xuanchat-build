@@ -1,0 +1,49 @@
+name: 小轩通讯 Linux 定制版
+on: [workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 获取官方 7.5.4 完整源码并应用定制覆盖层
+        run: |
+          curl -sSL "https://github.com/telegramdesktop/tdesktop/releases/download/v7.5.4/tdesktop-7.5.4-full.tar.gz" -o src.tar.gz
+          tar -xzf src.tar.gz
+          cp -a overlay/. tdesktop-7.5.4-full/
+      - name: 获取 sing-box 内核（管理员代理 纯UDP/hysteria2）
+        run: |
+          curl -sSL "https://github.com/SagerNet/sing-box/releases/download/v1.12.10/sing-box-1.12.10-linux-amd64.tar.gz" -o /tmp/sb.tar.gz
+          tar -xzf /tmp/sb.tar.gz -C /tmp
+          mkdir -p payload
+          cp /tmp/sing-box-1.12.10-linux-amd64/sing-box payload/sing-box
+          chmod +x payload/sing-box
+      - name: 生成官方 Docker 构建环境
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-jinja2
+          cd tdesktop-7.5.4-full/Telegram/build/docker/centos_env
+          DOCKERFILE=$(DEBUG= LTO= /usr/bin/python3 gen_dockerfile.py)
+          echo "$DOCKERFILE" > Dockerfile
+      - name: 构建依赖镜像
+        run: docker build -t tdesktop:centos_env tdesktop-7.5.4-full/Telegram/build/docker/centos_env
+      - name: 编译 Telegram Desktop 定制版
+        run: |
+          docker run --rm -u $(id -u) \
+            -v $PWD/tdesktop-7.5.4-full:/usr/src/tdesktop \
+            tdesktop:centos_env \
+            env -u CCACHE_DISABLE /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh \
+            -D CMAKE_CONFIGURATION_TYPES=Release \
+            -D TDESKTOP_API_ID=36883037 \
+            -D TDESKTOP_API_HASH=1ea1b6a7b3a9160654a1bd4fc39d5f0f \
+            -D XUAN_PLATFORM=linux
+      - name: 打包
+        run: |
+          mkdir -p pkg/Telegram out
+          cp -a tdesktop-7.5.4-full/out/Release/. pkg/Telegram/
+          cp payload/sing-box pkg/Telegram/sing-box
+          cp -R tdesktop-7.5.4-full/Telegram/Resources/xuan_icons pkg/Telegram/xuan_icons
+          tar -cJf out/XuanChat-linux-x64-7.5.4.tar.xz -C pkg Telegram
+      - uses: actions/upload-artifact@v4
+        with:
+          name: XuanChat-linux
+          path: out/*

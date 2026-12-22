@@ -1,0 +1,66 @@
+name: 小轩通讯 Windows 定制版
+on: [workflow_dispatch]
+defaults:
+  run:
+    shell: cmd
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 清理预装软件释放磁盘空间（官方 CI 步骤）
+        shell: pwsh
+        run: |
+          $before = (Get-PSDrive C).Free / 1GB
+          Get-Service docker -ErrorAction SilentlyContinue | Stop-Service -ErrorAction SilentlyContinue
+          wsl --shutdown 2> $null
+          Remove-Item "C:\Android\android-sdk", "C:\Program Files\dotnet", "C:\Miniconda", "C:\msys64", "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup", "$env:LOCALAPPDATA\Docker", "C:\ProgramData\DockerDesktop", "C:\Program Files\PostgreSQL", "C:\PostgreSQL", "C:\Program Files\MongoDB", "C:\Program Files\MySQL" -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item "C:\ghcup", "C:\cabal", "C:\Program Files\LLVM", "C:\vcpkg", "C:\tools\kotlinc", "C:\tools\php", "C:\tools\Apache24", "C:\tools\nginx-*", "C:\selenium", "C:\SeleniumWebDrivers", "C:\Program Files\Google\Chrome*", "C:\Program Files (x86)\Google\Chrome*", "C:\Program Files\Mozilla Firefox*", "C:\ProgramData\Package Cache" -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item C:\hostedtoolcache\windows\Go*, C:\hostedtoolcache\windows\Ruby*, C:\hostedtoolcache\windows\PyPy*, C:\hostedtoolcache\windows\Java_*, C:\hostedtoolcache\windows\NuGet* -Recurse -Force -ErrorAction SilentlyContinue
+          Write-Host ('{0:N1} GB -> {1:N1} GB free' -f $before, ((Get-PSDrive C).Free / 1GB))
+          exit 0
+      - name: 准备 TBuild 目录与官方源码
+        shell: pwsh
+        run: |
+          $tb = Join-Path $env:USERPROFILE 'TBuild'
+          New-Item -ItemType Directory -Force (Join-Path $tb 'Libraries') | Out-Null
+          Invoke-WebRequest "https://github.com/telegramdesktop/tdesktop/releases/download/v7.5.4/tdesktop-7.5.4-full.tar.gz" -OutFile src.tar.gz
+          tar -xzf src.tar.gz -C $tb
+          Copy-Item -Recurse -Force overlay/. (Join-Path $tb 'tdesktop-7.5.4-full')
+          New-Item -ItemType Directory -Force payload | Out-Null
+          Invoke-WebRequest "https://github.com/SagerNet/sing-box/releases/download/v1.12.10/sing-box-1.12.10-windows-amd64.zip" -OutFile sb.zip
+          Expand-Archive sb.zip -DestinationPath sb
+          Copy-Item sb/sing-box-1.12.10-windows-amd64/sing-box.exe payload/sing-box.exe
+          echo "TBUILD=$tb" >> $env:GITHUB_ENV
+      - uses: Eden-CI/msvc-dev-cmd@master
+        with:
+          arch: x64
+          toolset: 14.44
+      - name: NuGet 源
+        run: |
+          nuget sources Disable -Name "Microsoft Visual Studio Offline Packages"
+          nuget sources Add -Source https://api.nuget.org/v3/index.json & exit 0
+      - name: 准备依赖库（官方 win.bat）
+        run: |
+          call "%TBUILD%\tdesktop-7.5.4-full\Telegram\build\prepare\win.bat" skip-release silent
+      - name: 配置与编译
+        run: |
+          cd /d "%TBUILD%\tdesktop-7.5.4-full\Telegram"
+          call configure.bat -D CMAKE_CONFIGURATION_TYPES=Release -D TDESKTOP_API_ID=36883037 -D TDESKTOP_API_HASH=1ea1b6a7b3a9160654a1bd4fc39d5f0f -D XUAN_PLATFORM=windows
+          cmake --build ..\out --config Release --parallel
+      - name: 打包便携版
+        shell: pwsh
+        run: |
+          $src = Join-Path $env:TBUILD 'tdesktop-7.5.4-full\out\Release'
+          $exe = Join-Path $src 'Telegram.exe'
+          $stage = 'stage'
+          New-Item -ItemType Directory -Force $stage | Out-Null
+          Copy-Item (Join-Path $src '*') $stage -Recurse -Force
+          Copy-Item payload/sing-box.exe (Join-Path $stage 'sing-box.exe') -Force
+          Copy-Item -Recurse -Force "$env:TBUILD\tdesktop-7.5.4-full\Telegram\Resources\xuan_icons" (Join-Path $stage 'xuan_icons')
+          New-Item -ItemType Directory -Force out | Out-Null
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath 'out/XuanChat-win-x64-7.5.4-custom.zip' -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: XuanChat-windows
+          path: out/*
