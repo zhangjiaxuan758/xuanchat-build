@@ -3,6 +3,7 @@ on: [workflow_dispatch]
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
       - name: 获取官方 7.5.4 完整源码并应用定制覆盖层
