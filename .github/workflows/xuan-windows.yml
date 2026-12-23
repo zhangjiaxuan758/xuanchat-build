@@ -5,7 +5,8 @@ defaults:
     shell: cmd
 jobs:
   build:
-    runs-on: windows-latest
+    runs-on: windows-2022
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
       - name: 清理预装软件释放磁盘空间（官方 CI 步骤）
@@ -35,7 +36,6 @@ jobs:
       - uses: Eden-CI/msvc-dev-cmd@master
         with:
           arch: x64
-          toolset: 14.44
       - name: NuGet 源
         run: |
           nuget sources Disable -Name "Microsoft Visual Studio Offline Packages"
