@@ -6,7 +6,7 @@ defaults:
 jobs:
   build:
     runs-on: windows-2022
-    timeout-minutes: 360
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
       - name: 清理预装软件释放磁盘空间（官方 CI 步骤）
