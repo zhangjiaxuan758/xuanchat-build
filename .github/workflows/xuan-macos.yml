@@ -3,7 +3,7 @@ on: [workflow_dispatch]
 jobs:
   build:
     runs-on: macos-latest
-    timeout-minutes: 360
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
       - name: 获取官方 7.5.4 完整源码并应用定制覆盖层
@@ -15,10 +15,13 @@ jobs:
           mv tdesktop-7.5.4-full src/
       - name: 获取 sing-box 内核（管理员代理 纯UDP/hysteria2）
         run: |
-          curl -sSL "https://github.com/SagerNet/sing-box/releases/download/v1.12.10/sing-box-1.12.10-darwin-arm64.tar.gz" -o /tmp/sb.tar.gz
+          ARCH=$(uname -m)
+          if [ "$ARCH" = "arm64" ]; then SBA="darwin-arm64"; else SBA="darwin-amd64"; fi
+          echo "sing-box target: $SBA (host arch $ARCH)"
+          curl -sSL "https://github.com/SagerNet/sing-box/releases/download/v1.12.10/sing-box-1.12.10-${SBA}.tar.gz" -o /tmp/sb.tar.gz
           tar -xzf /tmp/sb.tar.gz -C /tmp
           mkdir -p payload
-          cp /tmp/sing-box-1.12.10-darwin-arm64/sing-box payload/sing-box
+          cp "/tmp/sing-box-1.12.10-${SBA}/sing-box" payload/sing-box
           chmod +x payload/sing-box
       - name: 安装依赖工具并准备库
         run: |
