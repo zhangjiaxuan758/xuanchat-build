@@ -1,9 +1,62 @@
 name: 小轩通讯 Linux 定制版
 on: [workflow_dispatch]
+permissions:
+  contents: read
+  packages: write
+env:
+  QT_IMAGE: ghcr.io/${{ github.repository_owner }}/tdesktop-centos-env:7.5.4
 jobs:
-  build:
+  qt-image:
     runs-on: ubuntu-latest
-    timeout-minutes: 360
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - name: 获取官方 7.5.4 源码（构建环境定义）
+        run: |
+          curl -sSL "https://github.com/telegramdesktop/tdesktop/releases/download/v7.5.4/tdesktop-7.5.4-full.tar.gz" -o src.tar.gz
+          tar -xzf src.tar.gz
+      - name: 释放磁盘空间
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: false
+          swap-storage: true
+      - name: 生成官方 Docker 构建环境 Dockerfile
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-jinja2
+          cd tdesktop-7.5.4-full/Telegram/build/docker/centos_env
+          DOCKERFILE=$(DEBUG= LTO= /usr/bin/python3 gen_dockerfile.py)
+          echo "$DOCKERFILE" > Dockerfile
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: 检查 Qt 基础镜像是否已存在
+        id: chk
+        run: |
+          if docker manifest inspect "$QT_IMAGE" >/dev/null 2>&1; then
+            echo "exists=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=no" >> "$GITHUB_OUTPUT"
+          fi
+      - name: 构建并推送 Qt 基础镜像（独立任务，避免 6 小时超时丢缓存）
+        if: steps.chk.outputs.exists != 'yes'
+        uses: docker/build-push-action@v6
+        with:
+          context: tdesktop-7.5.4-full/Telegram/build/docker/centos_env
+          push: true
+          tags: ${{ env.QT_IMAGE }}
+  build:
+    needs: qt-image
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
       - name: 获取官方 7.5.4 完整源码并应用定制覆盖层
@@ -28,29 +81,16 @@ jobs:
           large-packages: true
           docker-images: false
           swap-storage: true
-      - name: 生成官方 Docker 构建环境
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y python3-jinja2
-          cd tdesktop-7.5.4-full/Telegram/build/docker/centos_env
-          DOCKERFILE=$(DEBUG= LTO= /usr/bin/python3 gen_dockerfile.py)
-          echo "$DOCKERFILE" > Dockerfile
-      - uses: docker/setup-buildx-action@v3
-      - name: 构建依赖镜像（带 GHA 层缓存，避免重复编译 Qt 数小时）
-        uses: docker/build-push-action@v6
+      - uses: docker/login-action@v3
         with:
-          context: tdesktop-7.5.4-full/Telegram/build/docker/centos_env
-          load: true
-          tags: tdesktop:centos_env
-          cache-from: type=gha,scope=tdesktop-centos-qt
-          cache-to: type=gha,mode=max,scope=tdesktop-centos-qt,ignore-error=true
-      - name: 编译 Telegram Desktop 定制版
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: 拉取 Qt 基础镜像并编译 Telegram Desktop 定制版
         run: |
-          docker run --rm -u $(id -u) \
-            -e CCACHE_DIR=/tmp/ccache_work \
-            -v $PWD/tdesktop-7.5.4-full:/usr/src/tdesktop \
-            tdesktop:centos_env \
-            sh -c "mkdir -p /tmp/ccache_work && env -u CCACHE_DISABLE CCACHE_DIR=/tmp/ccache_work /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh -D CMAKE_CONFIGURATION_TYPES=Release -D TDESKTOP_API_ID=36883037 -D TDESKTOP_API_HASH=1ea1b6a7b3a9160654a1bd4fc39d5f0f -D XUAN_PLATFORM=linux"
+          docker pull "$QT_IMAGE"
+          docker tag "$QT_IMAGE" tdesktop:centos_env
+          docker run --rm -u $(id -u)             -e HOME=/tmp             -e CCACHE_DIR=/tmp/ccache_work             -v $PWD/tdesktop-7.5.4-full:/usr/src/tdesktop             tdesktop:centos_env             sh -c "mkdir -p /tmp/ccache_work && env -u CCACHE_DISABLE CCACHE_DIR=/tmp/ccache_work /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh -D CMAKE_CONFIGURATION_TYPES=Release -D TDESKTOP_API_ID=36883037 -D TDESKTOP_API_HASH=1ea1b6a7b3a9160654a1bd4fc39d5f0f -D XUAN_PLATFORM=linux"
       - name: 打包
         run: |
           mkdir -p pkg/Telegram out
