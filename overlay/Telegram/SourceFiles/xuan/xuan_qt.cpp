@@ -240,7 +240,7 @@ void DesktopService::onConfigFetched(const QByteArray &body) {
     handleUiConfig(body);
     handleUpdate(body);
 
-    emit configReady(QString::fromStdString(jsonString(json, "notes")),
+    Q_EMIT configReady(QString::fromStdString(jsonString(json, "notes")),
                      QString::fromStdString(jsonString(json, "v")),
                      jsonInt(json, "code", 0));
 }
