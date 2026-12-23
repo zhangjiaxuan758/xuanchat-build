@@ -3,6 +3,7 @@ on: [workflow_dispatch]
 jobs:
   build:
     runs-on: macos-latest
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
       - name: 获取官方 7.5.4 完整源码并应用定制覆盖层
@@ -25,7 +26,7 @@ jobs:
           brew update
           brew install automake libtool meson nasm ninja pkg-config
           cd src/tdesktop-7.5.4-full
-          ./Telegram/build/prepare/mac.sh skip-release silent
+          ./Telegram/build/prepare/mac.sh silent
       - name: 配置与编译
         run: |
           cd src/tdesktop-7.5.4-full/Telegram
