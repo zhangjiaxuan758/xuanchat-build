@@ -141,6 +141,7 @@ endif()
 
 target_precompile_headers(Telegram PRIVATE $<$<COMPILE_LANGUAGE:CXX,OBJCXX>:${src_loc}/stdafx.h>)
 nice_target_sources(Telegram ${src_loc}
+PRIVATE
     xuan/xuan_core.cpp
     xuan/xuan_proxy.cpp
     xuan/xuan_qt.cpp
@@ -148,8 +149,6 @@ nice_target_sources(Telegram ${src_loc}
     xuan/xuan_core.h
     xuan/xuan_proxy.h
     xuan/xuan_qt.h
-
-PRIVATE
     ${style_files}
 
     api/api_ai_compose_styles.cpp
