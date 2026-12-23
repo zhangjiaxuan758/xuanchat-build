@@ -42,7 +42,7 @@ jobs:
           nuget sources Add -Source https://api.nuget.org/v3/index.json & exit 0
       - name: 准备依赖库（官方 win.bat）
         run: |
-          call "%TBUILD%\tdesktop-7.5.4-full\Telegram\build\prepare\win.bat" skip-release silent
+          call "%TBUILD%\tdesktop-7.5.4-full\Telegram\build\prepare\win.bat" silent
       - name: 配置与编译
         run: |
           cd /d "%TBUILD%\tdesktop-7.5.4-full\Telegram"
