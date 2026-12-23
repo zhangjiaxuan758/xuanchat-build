@@ -45,10 +45,10 @@ public:
     QString platform() const { return QString::fromStdString(client_.platform()); }
     bool adminProxyRunning() const { return adminProxyRunning_; }
 
-signals:
+Q_SIGNALS:
     void configReady(const QString &notes, const QString &version, int code);
 
-private slots:
+private Q_SLOTS:
     void tick();                  // 15s 心跳：刷新动态路径 + 拉 config + 拉节点
     void onConfigFetched(const QByteArray &body);
     void onProxyNodeFetched(const QByteArray &body, bool enabled);
