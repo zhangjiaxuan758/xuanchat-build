@@ -42,12 +42,6 @@ jobs:
           brew install automake libtool meson nasm ninja pkg-config || true
           cd src/tdesktop-7.5.4-full
           ./Telegram/build/prepare/mac.sh silent
-      - name: 保存依赖库缓存
-        if: success()
-        uses: actions/cache/save@v4
-        with:
-          path: src/Libraries
-          key: mac754-libraries-intel-v1
       - name: 恢复本体增量编译缓存
         uses: actions/cache/restore@v4
         with:
@@ -65,12 +59,6 @@ jobs:
             -D TDESKTOP_API_HASH=1ea1b6a7b3a9160654a1bd4fc39d5f0f \
             -D XUAN_PLATFORM=macos
           cmake --build ../out --config Release --parallel 3 || cmake --build ../out --config Release --parallel 2 || cmake --build ../out --config Release --parallel 1
-      - name: 保存本体增量编译缓存（供失败重跑断点续编）
-        if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: src/tdesktop-7.5.4-full/out
-          key: mac754-out-intel-x64-v1
       - name: 打包 dmg（内置 sing-box 与中文说明并 ad-hoc 签名）
         if: success()
         run: |
@@ -101,3 +89,19 @@ jobs:
           name: XuanChat-macos
           path: out/XuanChat-mac-7.5.4.dmg
           if-no-files-found: error
+      - name: 保存本体增量编译缓存（在产物上传之后，尽力而为不影响结果）
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 15
+        uses: actions/cache/save@v4
+        with:
+          path: src/tdesktop-7.5.4-full/out
+          key: mac754-out-intel-x64-v1
+      - name: 保存依赖库缓存（在产物上传之后，尽力而为不影响结果）
+        if: success()
+        continue-on-error: true
+        timeout-minutes: 15
+        uses: actions/cache/save@v4
+        with:
+          path: src/Libraries
+          key: mac754-libraries-intel-v1
