@@ -34,12 +34,6 @@ jobs:
           } catch { Write-Host $_ }
           Get-CimInstance Win32_PageFileUsage | Select-Object Name, AllocatedBaseSize, CurrentUsage | Format-List
           exit 0
-      - name: 恢复依赖库缓存（命中可省去约 2 小时依赖编译）
-        id: libs-restore
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/TBuild/Libraries
-          key: win754-libraries-v2
       - name: 准备 TBuild 目录与官方源码
         shell: pwsh
         run: |
@@ -63,12 +57,6 @@ jobs:
       - name: 准备依赖库（官方 win.bat）
         run: |
           call "%TBUILD%\tdesktop-7.5.4-full\Telegram\build\prepare\win.bat" silent
-      - name: 保存依赖库缓存（即使后续本体编译失败也已保住依赖成果）
-        if: success()
-        uses: actions/cache/save@v4
-        with:
-          path: ~/TBuild/Libraries
-          key: win754-libraries-v2
       - name: 配置与编译（限并发 + 失败自动低并发断点续编）
         run: |
           cd /d "%TBUILD%\tdesktop-7.5.4-full\Telegram"
