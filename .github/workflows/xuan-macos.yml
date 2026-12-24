@@ -33,7 +33,9 @@ jobs:
       - name: 恢复依赖库缓存
         uses: actions/cache/restore@v4
         with:
-          path: src/Libraries
+          path: |
+            src/Libraries
+            src/ThirdParty
           key: mac754-libraries-intel-v1
       - name: 安装依赖工具并准备库（mac.sh 产出 x86_64+arm64 通用静态库）
         run: |
@@ -103,5 +105,7 @@ jobs:
         timeout-minutes: 15
         uses: actions/cache/save@v4
         with:
-          path: src/Libraries
+          path: |
+            src/Libraries
+            src/ThirdParty
           key: mac754-libraries-intel-v1
