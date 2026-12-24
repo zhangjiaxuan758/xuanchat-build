@@ -2,10 +2,15 @@ name: 小轩通讯 macOS 定制版
 on: [workflow_dispatch]
 jobs:
   build:
-    runs-on: macos-latest
-    timeout-minutes: 358
+    runs-on: macos-15-intel
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
+      - name: 检查 runner 架构与磁盘
+        run: |
+          uname -m
+          sysctl -n hw.ncpu hw.memsize || true
+          df -h
       - name: 获取官方 7.5.4 完整源码并应用定制覆盖层
         run: |
           curl -sSL "https://github.com/telegramdesktop/tdesktop/releases/download/v7.5.4/tdesktop-7.5.4-full.tar.gz" -o src.tar.gz
@@ -26,12 +31,11 @@ jobs:
           chmod 755 payload/sing-box
           codesign --force --sign - payload/sing-box
       - name: 恢复依赖库缓存
-        id: libs-restore
         uses: actions/cache/restore@v4
         with:
           path: src/Libraries
-          key: mac754-libraries-v2
-      - name: 安装依赖工具并准备库
+          key: mac754-libraries-intel-v1
+      - name: 安装依赖工具并准备库（mac.sh 产出 x86_64+arm64 通用静态库）
         run: |
           sudo chown -R $(whoami):admin /usr/local/share || true
           brew update || true
@@ -43,21 +47,36 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: src/Libraries
-          key: mac754-libraries-v2
-      - name: 配置与编译
+          key: mac754-libraries-intel-v1
+      - name: 恢复本体增量编译缓存
+        uses: actions/cache/restore@v4
+        with:
+          path: src/tdesktop-7.5.4-full/out
+          key: mac754-out-intel-x64-v1
+      - name: 配置与编译（x86_64 单架构 + 限制并发避免内存峰值，失败自动降并发续编）
         run: |
           cd src/tdesktop-7.5.4-full/Telegram
           ./configure.sh \
             -D CMAKE_CONFIGURATION_TYPES=Release \
             -D CMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO \
+            -D CMAKE_OSX_ARCHITECTURES=x86_64 \
+            -D DESKTOP_APP_MAC_ARCH=x86_64 \
             -D TDESKTOP_API_ID=36883037 \
             -D TDESKTOP_API_HASH=1ea1b6a7b3a9160654a1bd4fc39d5f0f \
             -D XUAN_PLATFORM=macos
-          cmake --build ../out --config Release --parallel
+          cmake --build ../out --config Release --parallel 3 || cmake --build ../out --config Release --parallel 2 || cmake --build ../out --config Release --parallel 1
+      - name: 保存本体增量编译缓存（供失败重跑断点续编）
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: src/tdesktop-7.5.4-full/out
+          key: mac754-out-intel-x64-v1
       - name: 打包 dmg（内置 sing-box 与中文说明并 ad-hoc 签名）
+        if: success()
         run: |
           APP=src/tdesktop-7.5.4-full/out/Release/Telegram.app
           test -d "$APP"
+          file "$APP/Contents/MacOS/Telegram" || true
           cp payload/sing-box "$APP/Contents/MacOS/sing-box"
           chmod 755 "$APP/Contents/MacOS/sing-box"
           codesign --force --sign - "$APP/Contents/MacOS/sing-box"
@@ -65,18 +84,20 @@ jobs:
           cp -R src/tdesktop-7.5.4-full/Telegram/Resources/xuan_icons/. "$APP/Contents/MacOS/xuan_icons/"
           cp -R src/tdesktop-7.5.4-full/Telegram/Resources/xuan_icons/. "$APP/Contents/Resources/xuan_icons/"
           cat > "$APP/Contents/MacOS/使用说明.txt" <<'EOF'
-          小轩通讯 macOS 定制版（基于 Telegram Desktop 7.5.4）
+小轩通讯 macOS 定制版（基于 Telegram Desktop 7.5.4）
 
-          使用方法：
-          1. 打开 dmg，将 Telegram.app 拖入「应用程序」文件夹后启动（首次如提示来源未知，可在「系统设置 → 隐私与安全性」中选择仍要打开）。
-          2. 启动后默认简体中文，自动拉起内置 sing-box 内核加载登录二维码。
-          3. 退出小轩通讯时会自动停止内置内核并恢复代理设置。
-          EOF
+使用方法：
+1. 打开 dmg，将 Telegram.app 拖入「应用程序」文件夹后启动（首次如提示来源未知，可在「系统设置 → 隐私与安全性」中选择仍要打开）。
+2. 启动后默认简体中文，自动拉起内置 sing-box 内核加载登录二维码。
+3. 退出小轩通讯时会自动停止内置内核并恢复代理设置。
+EOF
           codesign --force --sign - "$APP" || true
           codesign -v "$APP" || true
           mkdir -p out
           hdiutil create -volname XuanChat -srcfolder "$APP" -ov -format UDZO out/XuanChat-mac-7.5.4.dmg
-      - uses: actions/upload-artifact@v4
+      - name: 上传 macOS 产物
+        if: success()
+        uses: actions/upload-artifact@v4
         with:
           name: XuanChat-macos
           path: out/XuanChat-mac-7.5.4.dmg
