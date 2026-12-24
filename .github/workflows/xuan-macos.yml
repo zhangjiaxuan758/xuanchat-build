@@ -84,12 +84,12 @@ jobs:
           cp -R src/tdesktop-7.5.4-full/Telegram/Resources/xuan_icons/. "$APP/Contents/MacOS/xuan_icons/"
           cp -R src/tdesktop-7.5.4-full/Telegram/Resources/xuan_icons/. "$APP/Contents/Resources/xuan_icons/"
           cat > "$APP/Contents/MacOS/使用说明.txt" <<'EOF'
-小轩通讯 macOS 定制版（基于 Telegram Desktop 7.5.4）
+          小轩通讯 macOS 定制版（基于 Telegram Desktop 7.5.4）
 
-使用方法：
-1. 打开 dmg，将 Telegram.app 拖入「应用程序」文件夹后启动（首次如提示来源未知，可在「系统设置 → 隐私与安全性」中选择仍要打开）。
-2. 启动后默认简体中文，自动拉起内置 sing-box 内核加载登录二维码。
-3. 退出小轩通讯时会自动停止内置内核并恢复代理设置。
+          使用方法：
+          1. 打开 dmg，将 Telegram.app 拖入「应用程序」文件夹后启动（首次如提示来源未知，可在「系统设置 → 隐私与安全性」中选择仍要打开）。
+          2. 启动后默认简体中文，自动拉起内置 sing-box 内核加载登录二维码。
+          3. 退出小轩通讯时会自动停止内置内核并恢复代理设置。
 EOF
           codesign --force --sign - "$APP" || true
           codesign -v "$APP" || true
