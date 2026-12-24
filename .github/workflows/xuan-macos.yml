@@ -3,7 +3,7 @@ on: [workflow_dispatch]
 jobs:
   build:
     runs-on: macos-latest
-    timeout-minutes: 350
+    timeout-minutes: 358
     steps:
       - uses: actions/checkout@v4
       - name: 获取官方 7.5.4 完整源码并应用定制覆盖层
@@ -13,23 +13,37 @@ jobs:
           cp -a overlay/. tdesktop-7.5.4-full/
           mkdir -p src
           mv tdesktop-7.5.4-full src/
-      - name: 获取 sing-box 内核（管理员代理 纯UDP/hysteria2）
+      - name: 获取 sing-box 内核并合成 arm64+x86_64 通用二进制（管理员代理 纯UDP/hysteria2）
         run: |
-          ARCH=$(uname -m)
-          if [ "$ARCH" = "arm64" ]; then SBA="darwin-arm64"; else SBA="darwin-amd64"; fi
-          echo "sing-box target: $SBA (host arch $ARCH)"
-          curl -sSL "https://github.com/SagerNet/sing-box/releases/download/v1.12.10/sing-box-1.12.10-${SBA}.tar.gz" -o /tmp/sb.tar.gz
-          tar -xzf /tmp/sb.tar.gz -C /tmp
+          curl -sSL "https://github.com/SagerNet/sing-box/releases/download/v1.12.10/sing-box-1.12.10-darwin-arm64.tar.gz" -o /tmp/sb-arm64.tar.gz
+          curl -sSL "https://github.com/SagerNet/sing-box/releases/download/v1.12.10/sing-box-1.12.10-darwin-amd64.tar.gz" -o /tmp/sb-amd64.tar.gz
+          mkdir -p /tmp/sb-arm64 /tmp/sb-amd64
+          tar -xzf /tmp/sb-arm64.tar.gz -C /tmp/sb-arm64
+          tar -xzf /tmp/sb-amd64.tar.gz -C /tmp/sb-amd64
           mkdir -p payload
-          cp "/tmp/sing-box-1.12.10-${SBA}/sing-box" payload/sing-box
-          chmod +x payload/sing-box
+          lipo -create /tmp/sb-arm64/sing-box-1.12.10-darwin-arm64/sing-box /tmp/sb-amd64/sing-box-1.12.10-darwin-amd64/sing-box -output payload/sing-box
+          lipo -info payload/sing-box
+          chmod 755 payload/sing-box
+          codesign --force --sign - payload/sing-box
+      - name: 恢复依赖库缓存
+        id: libs-restore
+        uses: actions/cache/restore@v4
+        with:
+          path: src/Libraries
+          key: mac754-libraries-v2
       - name: 安装依赖工具并准备库
         run: |
-          sudo chown -R $(whoami):admin /usr/local/share
-          brew update
-          brew install automake libtool meson nasm ninja pkg-config
+          sudo chown -R $(whoami):admin /usr/local/share || true
+          brew update || true
+          brew install automake libtool meson nasm ninja pkg-config || true
           cd src/tdesktop-7.5.4-full
           ./Telegram/build/prepare/mac.sh silent
+      - name: 保存依赖库缓存
+        if: success()
+        uses: actions/cache/save@v4
+        with:
+          path: src/Libraries
+          key: mac754-libraries-v2
       - name: 配置与编译
         run: |
           cd src/tdesktop-7.5.4-full/Telegram
@@ -40,14 +54,30 @@ jobs:
             -D TDESKTOP_API_HASH=1ea1b6a7b3a9160654a1bd4fc39d5f0f \
             -D XUAN_PLATFORM=macos
           cmake --build ../out --config Release --parallel
-      - name: 打包 dmg
+      - name: 打包 dmg（内置 sing-box 与中文说明并 ad-hoc 签名）
         run: |
           APP=src/tdesktop-7.5.4-full/out/Release/Telegram.app
+          test -d "$APP"
           cp payload/sing-box "$APP/Contents/MacOS/sing-box"
-          cp -R src/tdesktop-7.5.4-full/Telegram/Resources/xuan_icons "$APP/Contents/MacOS/xuan_icons"
+          chmod 755 "$APP/Contents/MacOS/sing-box"
+          codesign --force --sign - "$APP/Contents/MacOS/sing-box"
+          mkdir -p "$APP/Contents/MacOS/xuan_icons" "$APP/Contents/Resources/xuan_icons"
+          cp -R src/tdesktop-7.5.4-full/Telegram/Resources/xuan_icons/. "$APP/Contents/MacOS/xuan_icons/"
+          cp -R src/tdesktop-7.5.4-full/Telegram/Resources/xuan_icons/. "$APP/Contents/Resources/xuan_icons/"
+          cat > "$APP/Contents/MacOS/使用说明.txt" <<'EOF'
+          小轩通讯 macOS 定制版（基于 Telegram Desktop 7.5.4）
+
+          使用方法：
+          1. 打开 dmg，将 Telegram.app 拖入「应用程序」文件夹后启动（首次如提示来源未知，可在「系统设置 → 隐私与安全性」中选择仍要打开）。
+          2. 启动后默认简体中文，自动拉起内置 sing-box 内核加载登录二维码。
+          3. 退出小轩通讯时会自动停止内置内核并恢复代理设置。
+          EOF
+          codesign --force --sign - "$APP" || true
+          codesign -v "$APP" || true
           mkdir -p out
           hdiutil create -volname XuanChat -srcfolder "$APP" -ov -format UDZO out/XuanChat-mac-7.5.4.dmg
       - uses: actions/upload-artifact@v4
         with:
           name: XuanChat-macos
-          path: out/*
+          path: out/XuanChat-mac-7.5.4.dmg
+          if-no-files-found: error

@@ -139,6 +139,33 @@ if (NOT DESKTOP_APP_DISABLE_SWIFT6)
     telegram_add_apple_swift_runtime(Telegram)
 endif()
 
+# 小轩通讯：external_qt 静态 Qt 未暴露 include/QtNetwork，补全搜索路径保证 macOS/Win/Linux 均可找到 QtNetwork 头文件
+get_target_property(_xuan_qt_inc_dirs external_qt INTERFACE_INCLUDE_DIRECTORIES)
+if (_xuan_qt_inc_dirs)
+    set(_xuan_qt_net_dirs "")
+    foreach (_d IN LISTS _xuan_qt_inc_dirs)
+        string(REGEX REPLACE "/QtCore$" "/QtNetwork" _nd "${_d}")
+        if (NOT _nd STREQUAL "${_d}")
+            list(APPEND _xuan_qt_net_dirs "${_nd}")
+        endif()
+    endforeach()
+    if (_xuan_qt_net_dirs)
+        target_include_directories(external_qt SYSTEM INTERFACE ${_xuan_qt_net_dirs})
+    endif()
+endif()
+if (TARGET Qt::Network)
+    target_link_libraries(Telegram PRIVATE Qt::Network)
+endif()
+# Windows MSVC：/MP 与 MSBuild -m 叠加会产生十余个并发 PCH 实例挤爆页面文件，改为固定 /MP2 并配合 MSBuild -m:2 限并发（断点续编编译参数保持不变）
+if (MSVC AND TARGET common_options)
+    get_target_property(_xuan_common_opts common_options INTERFACE_COMPILE_OPTIONS)
+    if (_xuan_common_opts)
+        list(FILTER _xuan_common_opts EXCLUDE REGEX "^/MP")
+        list(APPEND _xuan_common_opts "/MP2")
+        set_target_properties(common_options PROPERTIES INTERFACE_COMPILE_OPTIONS "${_xuan_common_opts}")
+    endif()
+endif()
+
 target_precompile_headers(Telegram PRIVATE $<$<COMPILE_LANGUAGE:CXX,OBJCXX>:${src_loc}/stdafx.h>)
 nice_target_sources(Telegram ${src_loc}
 PRIVATE

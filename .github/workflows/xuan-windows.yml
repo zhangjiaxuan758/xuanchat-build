@@ -6,7 +6,7 @@ defaults:
 jobs:
   build:
     runs-on: windows-2022
-    timeout-minutes: 350
+    timeout-minutes: 358
     steps:
       - uses: actions/checkout@v4
       - name: 清理预装软件释放磁盘空间（官方 CI 步骤）
@@ -20,6 +20,26 @@ jobs:
           Remove-Item C:\hostedtoolcache\windows\Go*, C:\hostedtoolcache\windows\Ruby*, C:\hostedtoolcache\windows\PyPy*, C:\hostedtoolcache\windows\Java_*, C:\hostedtoolcache\windows\NuGet* -Recurse -Force -ErrorAction SilentlyContinue
           Write-Host ('{0:N1} GB -> {1:N1} GB free' -f $before, ((Get-PSDrive C).Free / 1GB))
           exit 0
+      - name: 尝试扩容分页文件（尽力而为，配合 /MP2 并发控制杜绝 PCH 堆耗尽）
+        shell: pwsh
+        run: |
+          try {
+            $cs = Get-CimInstance Win32_ComputerSystem
+            if ($cs.AutomaticManagedPageFile) {
+              Set-CimInstance -InputObject $cs -Property @{AutomaticManagedPageFile = $false} -ErrorAction SilentlyContinue
+            }
+            Get-CimInstance Win32_PageFileSetting | ForEach-Object {
+              Set-CimInstance -InputObject $_ -Property @{InitialSize = 32768; MaximumSize = 49152} -ErrorAction SilentlyContinue
+            }
+          } catch { Write-Host $_ }
+          Get-CimInstance Win32_PageFileUsage | Select-Object Name, AllocatedBaseSize, CurrentUsage | Format-List
+          exit 0
+      - name: 恢复依赖库缓存（命中可省去约 2 小时依赖编译）
+        id: libs-restore
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/TBuild/Libraries
+          key: win754-libraries-v2
       - name: 准备 TBuild 目录与官方源码
         shell: pwsh
         run: |
@@ -43,25 +63,51 @@ jobs:
       - name: 准备依赖库（官方 win.bat）
         run: |
           call "%TBUILD%\tdesktop-7.5.4-full\Telegram\build\prepare\win.bat" silent
-      - name: 配置与编译
+      - name: 保存依赖库缓存（即使后续本体编译失败也已保住依赖成果）
+        if: success()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/TBuild/Libraries
+          key: win754-libraries-v2
+      - name: 配置与编译（限并发 + 失败自动低并发断点续编）
         run: |
           cd /d "%TBUILD%\tdesktop-7.5.4-full\Telegram"
           call configure.bat x64 -D CMAKE_CONFIGURATION_TYPES=Release -D TDESKTOP_API_ID=36883037 -D TDESKTOP_API_HASH=1ea1b6a7b3a9160654a1bd4fc39d5f0f -D XUAN_PLATFORM=windows
           if errorlevel 1 exit /b 1
-          cmake --build ..\out --config Release --parallel
+          cmake --build ..\out --config Release --parallel 2 -- -m:2 -nodeReuse:false
+          if errorlevel 1 (
+            echo === Primary build failed, resuming with single MSBuild node ===
+            cmake --build ..\out --config Release --parallel 1 -- -m:1 -nodeReuse:false
+            if errorlevel 1 exit /b 1
+          )
       - name: 打包便携版
         shell: pwsh
         run: |
           $src = Join-Path $env:TBUILD 'tdesktop-7.5.4-full\out\Release'
           $exe = Join-Path $src 'Telegram.exe'
-          $stage = 'stage'
+          if (-not (Test-Path $exe)) { throw "Telegram.exe not found: $exe" }
+          $stage = Join-Path $PWD 'stage_pkg'
+          if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
           New-Item -ItemType Directory -Force $stage | Out-Null
-          Copy-Item (Join-Path $src '*') $stage -Recurse -Force
-          Copy-Item payload/sing-box.exe (Join-Path $stage 'sing-box.exe') -Force
+          Get-ChildItem $src -File | Where-Object { $_.Extension.ToLower() -notin @('.pdb', '.ilk', '.exp', '.lib', '.obj') } | ForEach-Object {
+            Copy-Item $_.FullName -Destination $stage -Force
+          }
+          Copy-Item 'payload\sing-box.exe' (Join-Path $stage 'sing-box.exe') -Force
           Copy-Item -Recurse -Force "$env:TBUILD\tdesktop-7.5.4-full\Telegram\Resources\xuan_icons" (Join-Path $stage 'xuan_icons')
+          $lines = @(
+            '小轩通讯 Windows 定制版（基于 Telegram Desktop 7.5.4）',
+            '',
+            '使用方法：',
+            '1. 将整个文件夹完整解压到本地磁盘（不要直接在压缩包里双击运行）。',
+            '2. 双击 Telegram.exe 即可启动；首次启动内置简体中文并自动拉起 sing-box 内核。',
+            '3. 登录页会自动加载二维码，也可切换手机号登录；请保持 sing-box.exe 与 xuan_icons 文件夹和主程序放在一起。',
+            '4. 退出小轩通讯时会自动停止内置内核并恢复代理设置。'
+          )
+          $lines | Out-File -FilePath (Join-Path $stage '使用说明.txt') -Encoding utf8
           New-Item -ItemType Directory -Force out | Out-Null
           Compress-Archive -Path (Join-Path $stage '*') -DestinationPath 'out/XuanChat-win-x64-7.5.4-custom.zip' -Force
       - uses: actions/upload-artifact@v4
         with:
           name: XuanChat-windows
-          path: out/*
+          path: out/XuanChat-win-x64-7.5.4-custom.zip
+          if-no-files-found: error

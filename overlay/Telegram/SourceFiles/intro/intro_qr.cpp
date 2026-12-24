@@ -459,6 +459,9 @@ void QrWidget::refreshCode() {
 }
 
 void QrWidget::handleTokenResult(const MTPauth_LoginToken &result) {
+	_xuanNetRetry = 0;
+	_xuanRetryTimer.cancel();
+
 	result.match([&](const MTPDauth_loginToken &data) {
 		_requestId = 0;
 		showToken(data.vtoken().v);
@@ -489,12 +492,21 @@ void QrWidget::showTokenError(const MTP::Error &error) {
 		const auto networkLike = type.isEmpty()
 			|| type.startsWith(u"TIMEOUT"_q)
 			|| type.startsWith(u"NETWORK"_q)
-			|| type == u"CONNECTION_NOT_INITED"_q;
-		if (networkLike && _xuanNetRetry < 3
-			&& xuan::DesktopService::instance()->adminProxyRunning() == false) {
+			|| type.startsWith(u"CONNECTION"_q)
+			|| type == u"RPC_ERROR_EMPTY"_q;
+		if (networkLike) {
+			// 代理内核启动、hysteria2 握手与 MTProto 重连均需数秒，持续自动重试，
+			// 全程显示中文状态提示，不把原始英文 RPC 错误码抛给用户。
 			++_xuanNetRetry;
 			xuan::DesktopService::instance()->enableTemporaryLoginProxy();
-			_xuanRetryTimer.callOnce(1500);
+			if (_xuanNetRetry <= 24) {
+				const auto delay = qMin(6000, 1000 + _xuanNetRetry * 500);
+				showError(rpl::single(u"正在连接服务器加载二维码，请稍候…"_q));
+				_xuanRetryTimer.callOnce(delay);
+			} else {
+				showError(rpl::single(u"二维码暂未加载成功，后台仍在自动重试…"_q));
+				_xuanRetryTimer.callOnce(15000);
+			}
 			return;
 		}
 		showError(rpl::single(error.type()));
@@ -554,6 +566,8 @@ void QrWidget::sendCheckPasswordRequest() {
 void QrWidget::activate() {
 	Step::activate();
 	showChildren();
+	_xuanNetRetry = 0;
+	_xuanRetryTimer.cancel();
 
 	if (base::take(_stopped)) {
 		_qrActive.fire(true);

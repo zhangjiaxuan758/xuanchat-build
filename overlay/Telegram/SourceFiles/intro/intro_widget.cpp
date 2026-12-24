@@ -269,6 +269,9 @@ void Widget::handleUpdate(const MTPUpdate &update) {
 }
 
 void Widget::createLanguageLink() {
+	if (Lang::LanguageIdOrDefault(Lang::Id()) == u"zh-hans"_q) {
+		return;
+	}
 	if (_changeLanguage
 		|| Core::App().domain().maybeLastOrSomeAuthedAccount()) {
 		return;

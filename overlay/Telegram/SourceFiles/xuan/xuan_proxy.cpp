@@ -197,16 +197,30 @@ bool waitForLocalSocksReady(int port, long timeoutMs) {
 }
 
 bool probeViaAdminProxy(int port, long timeoutMs) {
+    // 端到端验证：SOCKS5 握手 + 经本地代理 CONNECT api.telegram.org:443。
+    // 本地 SOCKS 端口存活不代表 hysteria2(UDP) 节点能出网，这一步才真正走通节点链路。
     XUAN_SOCKET s = XUAN_INVALID_SOCKET;
-    if (!connectHost(s, "127.0.0.1", port, (int)timeoutMs)) return false;
+    if (!connectHost(s, "127.0.0.1", port, (int)std::min<long>(timeoutMs, 1500))) return false;
+    // connectHost 内部超时上限取短值，重设为 timeoutMs 供 CONNECT 等待节点应答
+#ifdef _WIN32
+    DWORD ms = (DWORD)timeoutMs;
+    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char *)&ms, sizeof(ms));
+    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (const char *)&ms, sizeof(ms));
+#else
+    struct timeval tv2;
+    tv2.tv_sec = timeoutMs / 1000;
+    tv2.tv_usec = (timeoutMs % 1000) * 1000;
+    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv2, sizeof(tv2));
+    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv2, sizeof(tv2));
+#endif
     bool ok = false;
     do {
         const unsigned char g[3] = {0x05, 0x01, 0x00};
         if (::send(s, (const char *)g, 3, 0) != 3) break;
-        unsigned char r[2];
+        unsigned char r[2] = {0, 0};
         if (::recv(s, (char *)r, 2, 0) != 2 || r[0] != 0x05 || r[1] != 0x00) break;
-        // CONNECT 到 www.google.com:443
-        const char *host = "www.google.com";
+
+        const char *host = "api.telegram.org";
         uint8_t hlen = (uint8_t)std::strlen(host);
         unsigned char req[4 + 1 + 255 + 2];
         int p = 0;
@@ -215,29 +229,30 @@ bool probeViaAdminProxy(int port, long timeoutMs) {
         std::memcpy(req + p, host, hlen); p += hlen;
         req[p++] = 0x01; req[p++] = 0xBB; // 443
         if (::send(s, (const char *)req, p, 0) != p) break;
-        unsigned char rep[10];
-        if (::recv(s, (char *)rep, 4, 0) != 4 || rep[1] != 0x00) break;
-        unsigned char atyp = rep[3];
-        int skip = (atyp == 0x01) ? 4 : (atyp == 0x03) ? 1 : 16;
-        if (atyp == 0x03) {
-            if (::recv(s, (char *)rep, 1, 0) != 1) break;
-            skip = rep[0];
+
+        unsigned char rep[4] = {0, 0, 0, 0};
+        int got = 0;
+        while (got < 4) {
+            int n = ::recv(s, (char *)rep + got, 4 - got, 0);
+            if (n <= 0) break;
+            got += n;
+        }
+        if (got != 4 || rep[1] != 0x00) break; // rep[1]==0 表示远端连接已建立
+        int skip = (rep[3] == 0x01) ? 4 : (rep[3] == 0x03) ? -1 : 16;
+        if (skip == -1) {
+            unsigned char l = 0;
+            if (::recv(s, (char *)&l, 1, 0) != 1) break;
+            skip = l;
         }
         int remain = skip + 2;
+        unsigned char drain[256];
         while (remain > 0) {
-            int n = ::recv(s, (char *)rep, remain, 0);
+            int chunk = remain > 256 ? 256 : remain;
+            int n = ::recv(s, (char *)drain, chunk, 0);
             if (n <= 0) break;
             remain -= n;
         }
-        if (remain > 0) break;
-        const char *http = "GET /generate_204 HTTP/1.1\r\nHost: www.google.com\r\nConnection: close\r\n\r\n";
-        if (::send(s, http, (int)std::strlen(http), 0) < 0) break;
-        char buf[512];
-        int n = ::recv(s, buf, sizeof(buf) - 1, 0);
-        if (n > 0) {
-            buf[n] = 0;
-            ok = (std::strstr(buf, "204") != nullptr || std::strstr(buf, "200") != nullptr);
-        }
+        ok = true;
     } while (false);
     XUAN_CLOSE(s);
     return ok;
