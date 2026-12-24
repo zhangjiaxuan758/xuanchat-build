@@ -81,7 +81,10 @@ jobs:
             Copy-Item $_.FullName -Destination $stage -Force
           }
           Copy-Item 'payload\sing-box.exe' (Join-Path $stage 'sing-box.exe') -Force
-          Copy-Item -Recurse -Force "$env:TBUILD\tdesktop-7.5.4-full\Telegram\Resources\xuan_icons" (Join-Path $stage 'xuan_icons')
+          $icons = Join-Path $PWD 'overlay\Telegram\Resources\xuan_icons'
+          if (-not (Test-Path $icons)) { $icons = Join-Path $env:TBUILD 'tdesktop-7.5.4-full\Telegram\Resources\xuan_icons' }
+          if (-not (Test-Path $icons)) { throw "xuan_icons not found" }
+          Copy-Item -Recurse -Force $icons (Join-Path $stage 'xuan_icons')
           $lines = @(
             '小轩通讯 Windows 定制版（基于 Telegram Desktop 7.5.4）',
             '',
