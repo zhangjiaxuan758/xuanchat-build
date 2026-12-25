@@ -3,7 +3,7 @@ on: [workflow_dispatch]
 jobs:
   build:
     runs-on: macos-15-intel
-    timeout-minutes: 350
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
       - name: 检查 runner 架构与磁盘
@@ -36,19 +36,28 @@ jobs:
           path: |
             src/Libraries
             src/ThirdParty
-          key: mac754-libraries-intel-v1
-      - name: 安装依赖工具并准备库（mac.sh 产出 x86_64+arm64 通用静态库）
+          key: mac754-libraries-intel-v2
+      - name: 安装依赖工具并准备库（单架构 x86_64 Release，缓存命中则秒过）
         run: |
           sudo chown -R $(whoami):admin /usr/local/share || true
-          brew update || true
           brew install automake libtool meson nasm ninja pkg-config || true
           cd src/tdesktop-7.5.4-full
           ./Telegram/build/prepare/mac.sh silent
+      - name: 保存依赖库缓存（紧跟 mac.sh，确保后续失败时也能落盘）
+        if: success()
+        continue-on-error: true
+        timeout-minutes: 15
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            src/Libraries
+            src/ThirdParty
+          key: mac754-libraries-intel-v2
       - name: 恢复本体增量编译缓存
         uses: actions/cache/restore@v4
         with:
           path: src/tdesktop-7.5.4-full/out
-          key: mac754-out-intel-x64-v1
+          key: mac754-out-intel-x64-v2
       - name: 配置与编译（x86_64 单架构 + 限制并发避免内存峰值，失败自动降并发续编）
         run: |
           cd src/tdesktop-7.5.4-full/Telegram
@@ -98,14 +107,4 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: src/tdesktop-7.5.4-full/out
-          key: mac754-out-intel-x64-v1
-      - name: 保存依赖库缓存（在产物上传之后，尽力而为不影响结果）
-        if: success()
-        continue-on-error: true
-        timeout-minutes: 15
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            src/Libraries
-            src/ThirdParty
-          key: mac754-libraries-intel-v1
+          key: mac754-out-intel-x64-v2
