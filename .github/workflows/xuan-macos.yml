@@ -60,6 +60,12 @@ jobs:
           key: mac754-out-intel-x64-v2
       - name: 配置与编译（x86_64 单架构 + 限制并发避免内存峰值，失败自动降并发续编）
         run: |
+          # Xcode 16.4 clang 拒绝把 _Nonnull 应用到 scoped_refptr<T> 等非指针类型（tg_owt make_ref_counted.h）
+          NULLHDR=src/Libraries/tg_owt/src/third_party/abseil-cpp/absl/base/nullability.h
+          if [ -f "$NULLHDR" ]; then
+            sed -i '' 's/#define absl_nonnull _Nonnull/#define absl_nonnull/' "$NULLHDR"
+            grep -n 'define absl_nonnull' "$NULLHDR"
+          fi
           cd src/tdesktop-7.5.4-full/Telegram
           ./configure.sh \
             -D CMAKE_CONFIGURATION_TYPES=Release \
